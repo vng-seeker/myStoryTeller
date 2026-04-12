@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #FFF8F0;
+  --color-cream-dark: #F5EDE3;
+  --color-primary: #7C3AED;
+  --color-primary-light: #A78BFA;
+  --color-primary-dark: #5B21B6;
+  --color-secondary: #F472B6;
+  --color-secondary-light: #F9A8D4;
+  --color-accent-gold: #FBBF24;
+  --color-accent-green: #34D399;
+  --color-accent-blue: #60A5FA;
+  --color-accent-orange: #FB923C;
+  --font-display: "Quicksand", "Nunito", system-ui, sans-serif;
+  --font-body: "Nunito", system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-body);
+    background-color: var(--color-cream);
+    color: #1e1b4b;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+}
+
+@layer utilities {
+  .page-turn-enter {
+    animation: pageTurnIn 0.5s ease-out;
+  }
+
+  .page-turn-exit {
+    animation: pageTurnOut 0.5s ease-in;
+  }
+
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes pageTurnIn {
+  from {
+    opacity: 0;
+    transform: rotateY(-15deg) translateX(30px);
+  }
+  to {
+    opacity: 1;
+    transform: rotateY(0) translateX(0);
+  }
+}
+
+@keyframes pageTurnOut {
+  from {
+    opacity: 1;
+    transform: rotateY(0) translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: rotateY(15deg) translateX(-30px);
+  }
+}

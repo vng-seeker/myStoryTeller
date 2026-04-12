@@ -1,0 +1,16 @@
+**/.git
+**/.gitignore
+**/.cursor
+**/.vscode
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/.env
+**/venv
+**/env
+backend/data
+*.md
+.dockerignore
+docker-compose.yml
+Dockerfile

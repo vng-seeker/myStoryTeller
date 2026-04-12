@@ -1,0 +1,12 @@
+services:
+  storyteller:
+    build: .
+    container_name: mes-histoires
+    ports:
+      - "8080:8000"
+    volumes:
+      - storyteller-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  storyteller-data:

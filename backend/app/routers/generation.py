@@ -1,4 +1,5 @@
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -13,15 +14,21 @@ from ..services.story_generator import (
     generate_images_for_story,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/generate", tags=["generation"])
 
 
 def _sse_response(async_gen):
     async def event_stream():
-        async for event in async_gen:
-            evt = event.get("event", "message")
-            data = event.get("data", "")
-            yield f"event: {evt}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        try:
+            async for event in async_gen:
+                evt = event.get("event", "message")
+                data = event.get("data", "")
+                yield f"event: {evt}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+        except Exception:
+            logger.exception("SSE stream error")
+        finally:
+            await async_gen.aclose()
 
     return StreamingResponse(
         event_stream(),

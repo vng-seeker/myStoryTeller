@@ -33,6 +33,22 @@ def _run_migrations():
             logger.info("Migration: added custom_theme_details column to stories")
 
 
+def _fix_stuck_stories():
+    """Reset stories stuck in a transient status after an unclean shutdown."""
+    with engine.begin() as conn:
+        result = conn.execute(
+            text(
+                "UPDATE stories SET status = 'text_ready' "
+                "WHERE status IN ('generating', 'generating_images')"
+            )
+        )
+        if result.rowcount:
+            logger.info(
+                "Startup fix: reset %d stuck stories to text_ready", result.rowcount
+            )
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
     _run_migrations()
+    _fix_stuck_stories()

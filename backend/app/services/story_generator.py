@@ -123,54 +123,59 @@ async def generate_images_for_story(
     story.status = "generating_images"
     db.commit()
 
-    yield {"event": "status", "data": f"Génération des illustrations pour « {story.title} »..."}
+    try:
+        yield {"event": "status", "data": f"Génération des illustrations pour « {story.title} »..."}
 
-    pages = story.pages
-    IMAGE_DELAY_SECONDS = 5
+        pages = story.pages
+        IMAGE_DELAY_SECONDS = 5
 
-    for i, page in enumerate(pages):
-        page_num = page.page_number
+        for i, page in enumerate(pages):
+            page_num = page.page_number
 
-        if page.image_path:
-            yield {"event": "progress", "data": f"Page {page_num} — image existante, ignorée."}
-            continue
+            if page.image_path:
+                yield {"event": "progress", "data": f"Page {page_num} — image existante, ignorée."}
+                continue
 
-        if i > 0:
+            if i > 0:
+                yield {
+                    "event": "progress",
+                    "data": f"Pause avant illustration {page_num} (rate-limit)...",
+                }
+                await asyncio.sleep(IMAGE_DELAY_SECONDS)
+
             yield {
                 "event": "progress",
-                "data": f"Pause avant illustration {page_num} (rate-limit)...",
+                "data": f"Illustration {page_num}/{len(pages)}...",
             }
-            await asyncio.sleep(IMAGE_DELAY_SECONDS)
 
-        yield {
-            "event": "progress",
-            "data": f"Illustration {page_num}/{len(pages)}...",
-        }
+            try:
+                image_path = await asyncio.to_thread(
+                    image_generator.generate_page_image,
+                    gemini_api_key,
+                    story.id,
+                    page_num,
+                    page.image_prompt,
+                )
+            except Exception:
+                logger.exception("Image generation failed for page %d", page_num)
+                image_path = ""
 
-        try:
-            image_path = await asyncio.to_thread(
-                image_generator.generate_page_image,
-                gemini_api_key,
-                story.id,
-                page_num,
-                page.image_prompt,
-            )
-        except Exception:
-            logger.exception("Image generation failed for page %d", page_num)
-            image_path = ""
+            page.image_path = image_path
+            db.commit()
 
-        page.image_path = image_path
+            yield {
+                "event": "page_complete",
+                "data": str(page_num),
+            }
+
+        yield {"event": "done", "data": str(story.id)}
+    finally:
+        # Always finalize status even if the client disconnects mid-stream
+        db.refresh(story)
+        all_done = all(p.image_path for p in story.pages)
+        story.status = "complete" if all_done else "text_ready"
         db.commit()
-
-        yield {
-            "event": "page_complete",
-            "data": str(page_num),
-        }
-
-    story.status = "complete"
-    db.commit()
-
-    yield {"event": "done", "data": str(story.id)}
+        logger.info("Story %d status finalized to %s", story_id, story.status)
 
 
 # Legacy: generate text + images in one shot (kept for backward compat)

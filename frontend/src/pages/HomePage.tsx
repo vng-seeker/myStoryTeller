@@ -23,6 +23,18 @@ export default function HomePage() {
     loadStories(themeFilter || undefined);
   }, [loadStories, themeFilter]);
 
+  // Auto-refresh while any story has a non-final status
+  useEffect(() => {
+    const hasInProgress = stories.some(
+      (s) => s.status === "generating" || s.status === "generating_images" || s.status === "text_ready",
+    );
+    if (!hasInProgress) return;
+    const interval = setInterval(() => {
+      loadStories(themeFilter || undefined);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [stories, loadStories, themeFilter]);
+
   const handleDelete = async (id: number) => {
     if (confirmDelete === id) {
       await deleteStory(id);

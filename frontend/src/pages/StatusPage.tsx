@@ -37,11 +37,18 @@ export default function StatusPage() {
     setLoading(true);
     try {
       const all = await fetchStories(100, 0);
-      setStories(
-        all.map((s) => ({
-          story: s,
-          imageStatus: "idle" as ImageGenStatus,
-        })),
+      setStories((prev) =>
+        all.map((s) => {
+          const existing = prev.find((p) => p.story.id === s.id);
+          if (existing && existing.imageStatus === "generating") {
+            return { ...existing, story: s };
+          }
+          return {
+            story: s,
+            imageStatus: (existing?.imageStatus ?? "idle") as ImageGenStatus,
+            message: existing?.message,
+          };
+        }),
       );
     } finally {
       setLoading(false);
@@ -51,6 +58,18 @@ export default function StatusPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    const hasInProgress = stories.some(
+      (s) =>
+        s.story.status === "generating" ||
+        s.story.status === "generating_images" ||
+        s.imageStatus === "generating",
+    );
+    if (!hasInProgress) return;
+    const interval = setInterval(load, 5000);
+    return () => clearInterval(interval);
+  }, [stories]);
 
   const updateStoryState = (id: number, patch: Partial<StoryGenState>) => {
     setStories((prev) =>

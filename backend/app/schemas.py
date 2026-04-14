@@ -7,11 +7,15 @@ from pydantic import BaseModel, Field, constr, conint
 # ---------- Settings ----------
 
 class SettingsUpdate(BaseModel):
-    llm_provider: Optional[str] = Field(None, pattern="^(gemini|anthropic)$")
+    llm_provider: Optional[str] = Field(None, pattern="^(gemini|anthropic|ollama)$")
     gemini_api_key: Optional[str] = None
     gemini_text_model: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     anthropic_model: Optional[str] = None
+    ollama_url: Optional[str] = None
+    ollama_model: Optional[str] = None
+    image_provider: Optional[str] = Field(None, pattern="^(gemini|comfyui)$")
+    comfyui_url: Optional[str] = None
 
 
 class SettingsOut(BaseModel):
@@ -20,6 +24,10 @@ class SettingsOut(BaseModel):
     gemini_text_model: str
     anthropic_api_key_set: bool
     anthropic_model: str
+    ollama_url: str
+    ollama_model: str
+    image_provider: str
+    comfyui_url: str
 
     model_config = {"from_attributes": True}
 

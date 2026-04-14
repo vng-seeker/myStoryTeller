@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -9,6 +10,12 @@ from fastapi.staticfiles import StaticFiles
 from .config import IMAGES_DIR
 from .database import init_db
 from .routers import stories, generation, settings, export
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    datefmt="%H:%M:%S",
+)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 

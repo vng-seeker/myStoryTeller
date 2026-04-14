@@ -87,12 +87,26 @@ export function imageUrl(path: string): string {
   return `/images/${path}`;
 }
 
-export function exportStoryUrl(storyId: number): string {
-  return `/api/stories/${storyId}/export`;
+export type ExportFormat = "zip" | "epub" | "html";
+
+export function exportStoryUrl(storyId: number, fmt: ExportFormat = "zip"): string {
+  return `/api/stories/${storyId}/export?fmt=${fmt}`;
 }
 
-export function exportAllStoriesUrl(): string {
-  return "/api/stories/export-all/zip";
+export function exportAllStoriesUrl(fmt: "zip" | "epub" = "zip"): string {
+  return `/api/stories/export-all/zip?fmt=${fmt}`;
+}
+
+export async function exportSelection(
+  storyIds: number[],
+  fmt: "zip" | "epub" = "zip",
+): Promise<Blob> {
+  const { data } = await api.post(
+    "/stories/export-selection",
+    { story_ids: storyIds, fmt },
+    { responseType: "blob" },
+  );
+  return data;
 }
 
 export async function importStory(file: File): Promise<Story> {

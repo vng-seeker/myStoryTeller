@@ -14,7 +14,7 @@ import {
   Download,
 } from "lucide-react";
 
-import type { Story, StoryPage } from "../../api/stories";
+import type { Story, StoryPage, ExportFormat } from "../../api/stories";
 import { imageUrl, exportStoryUrl } from "../../api/stories";
 import { generateImages, type SSEEvent } from "../../api/generation";
 import Button from "../ui/Button";
@@ -47,6 +47,7 @@ export default function StoryViewer({
   const [genImagesDone, setGenImagesDone] = useState(false);
   const [regenPage, setRegenPage] = useState<StoryPage | null>(null);
   const [regenPrompt, setRegenPrompt] = useState("");
+  const [showExportMenu, setShowExportMenu] = useState(false);
 
   const pages = story.pages;
   const page = pages[currentIdx];
@@ -123,12 +124,40 @@ export default function StoryViewer({
               <BookOpen size={20} />
               Lire l'histoire
             </Button>
-            <a href={exportStoryUrl(story.id)} download className="inline-flex">
-              <Button variant="ghost" size="sm" type="button" onClick={(e) => e.stopPropagation()}>
+            <div className="relative">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowExportMenu((v) => !v)}
+              >
                 <Download size={16} />
                 Exporter
               </Button>
-            </a>
+              {showExportMenu && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowExportMenu(false)} />
+                  <div className="absolute right-0 z-50 mt-1 w-48 overflow-hidden rounded-xl bg-white shadow-xl shadow-primary/15 ring-1 ring-primary/10">
+                    {(
+                      [
+                        { fmt: "epub" as ExportFormat, label: "EPUB (liseuse / iPad)" },
+                        { fmt: "html" as ExportFormat, label: "HTML (navigateur)" },
+                        { fmt: "zip" as ExportFormat, label: "ZIP (réimportable)" },
+                      ] as const
+                    ).map(({ fmt, label }) => (
+                      <a
+                        key={fmt}
+                        href={exportStoryUrl(story.id, fmt)}
+                        download
+                        className="block px-4 py-2.5 text-sm font-medium text-primary-dark transition hover:bg-primary/5"
+                        onClick={() => setShowExportMenu(false)}
+                      >
+                        {label}
+                      </a>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
 

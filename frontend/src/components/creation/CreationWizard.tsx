@@ -115,7 +115,18 @@ export default function CreationWizard() {
         if (evt.event === "story_created") {
           setStoryId(Number(evt.data));
         }
-        if (evt.event !== "story_created" && evt.event !== "done") {
+        if (evt.event === "progress") {
+          setProgress((prev) => {
+            if (prev.length === 0) return [evt.data];
+            const last = prev[prev.length - 1];
+            const isOllamaProgress = (s: string) =>
+              s.includes("tokens)") || s.includes("réfléchit") || s.includes("Écriture") || s.includes("Chargement");
+            if (isOllamaProgress(evt.data) && isOllamaProgress(last)) {
+              return [...prev.slice(0, -1), evt.data];
+            }
+            return [...prev, evt.data];
+          });
+        } else if (evt.event === "status") {
           setProgress((prev) => [...prev, evt.data]);
         }
       },

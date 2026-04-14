@@ -19,6 +19,10 @@ class AppSettings(Base):
     gemini_text_model = Column(String(100), default="gemini-2.5-flash")
     anthropic_api_key = Column(Text, default="")
     anthropic_model = Column(String(100), default="claude-opus-4-6")
+    ollama_url = Column(String(500), default="http://host.docker.internal:11434")
+    ollama_model = Column(String(200), default="qwen3.5:27b")
+    image_provider = Column(String(20), default="gemini")
+    comfyui_url = Column(String(500), default="http://host.docker.internal:8188")
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
 
 

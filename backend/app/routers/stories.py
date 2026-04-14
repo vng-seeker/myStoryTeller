@@ -3,9 +3,11 @@ import io
 import json
 import zipfile
 from pathlib import Path
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, UploadFile, File, status
+from fastapi.responses import StreamingResponse, HTMLResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..config import IMAGES_DIR
@@ -20,6 +22,7 @@ from ..schemas import (
     StoryPageUpdate,
 )
 from ..services import image_generator
+from ..services.export_service import story_to_html, story_to_epub
 
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_IMPORT_SIZE = 200 * 1024 * 1024  # 200 MB
@@ -146,23 +149,36 @@ async def regenerate_image(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page introuvable.")
 
     settings = db.query(AppSettings).first()
-    if not settings or not settings.gemini_api_key:
+    if not settings:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Clé API Gemini requise pour les illustrations.",
+            detail="Configuration manquante.",
         )
+
+    img_provider = getattr(settings, "image_provider", "gemini") or "gemini"
+    comfyui_url = getattr(settings, "comfyui_url", "") or ""
+    api_key = ""
+
+    if img_provider == "gemini":
+        if not settings.gemini_api_key:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Clé API Gemini requise pour les illustrations.",
+            )
+        api_key = decrypt(settings.gemini_api_key)
 
     prompt = payload.image_prompt or page.image_prompt
     if payload.image_prompt:
         page.image_prompt = payload.image_prompt
 
-    api_key = decrypt(settings.gemini_api_key)
     new_path = await asyncio.to_thread(
         image_generator.regenerate_page_image,
-        api_key,
         story_id,
         page.page_number,
         prompt,
+        image_provider=img_provider,
+        api_key=api_key,
+        comfyui_url=comfyui_url,
     )
     if not new_path:
         raise HTTPException(
@@ -218,14 +234,35 @@ def _safe_dirname(title: str) -> str:
 
 
 @router.get("/{story_id}/export")
-def export_story(story_id: int, db: Session = Depends(get_db)):
-    """Export a single story as a ZIP file containing story.json + images."""
+def export_story(
+    story_id: int,
+    fmt: str = Query("zip", pattern="^(zip|epub|html)$"),
+    db: Session = Depends(get_db),
+):
+    """Export a single story. Query param fmt=zip|epub|html."""
     story = db.query(Story).filter(Story.id == story_id).first()
     if not story:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Histoire introuvable.")
 
-    story_data, image_files = _serialize_story(story)
+    safe_name = _safe_dirname(story.title)
 
+    if fmt == "epub":
+        epub_bytes = story_to_epub(story)
+        return StreamingResponse(
+            io.BytesIO(epub_bytes),
+            media_type="application/epub+zip",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}.epub"'},
+        )
+
+    if fmt == "html":
+        html_str = story_to_html(story)
+        return StreamingResponse(
+            io.BytesIO(html_str.encode("utf-8")),
+            media_type="text/html; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}.html"'},
+        )
+
+    story_data, image_files = _serialize_story(story)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("story.json", json.dumps(story_data, ensure_ascii=False, indent=2))
@@ -233,18 +270,63 @@ def export_story(story_id: int, db: Session = Depends(get_db)):
             zf.write(filepath, f"images/{filename}")
     buf.seek(0)
 
-    zip_name = f"{_safe_dirname(story.title)}.histoire.zip"
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.histoire.zip"'},
+    )
+
+
+class _ExportSelectionRequest(BaseModel):
+    story_ids: list[int] = Field(..., min_length=1, max_length=200)
+    fmt: str = Field("zip", pattern="^(zip|epub)$")
+
+
+@router.post("/export-selection")
+def export_selection(
+    payload: _ExportSelectionRequest,
+    db: Session = Depends(get_db),
+):
+    """Export selected stories as a single ZIP. Each story exported in requested format."""
+    stories = (
+        db.query(Story)
+        .filter(Story.id.in_(payload.story_ids))
+        .order_by(Story.created_at.desc())
+        .all()
+    )
+    if not stories:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Aucune histoire trouvée.")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for idx, story in enumerate(stories):
+            folder = f"{idx + 1:03d}_{_safe_dirname(story.title)}"
+            if payload.fmt == "epub":
+                epub_bytes = story_to_epub(story)
+                zf.writestr(f"{folder}.epub", epub_bytes)
+            else:
+                story_data, image_files = _serialize_story(story)
+                zf.writestr(
+                    f"{folder}/story.json",
+                    json.dumps(story_data, ensure_ascii=False, indent=2),
+                )
+                for filename, filepath in image_files:
+                    zf.write(filepath, f"{folder}/images/{filename}")
+    buf.seek(0)
 
     return StreamingResponse(
         buf,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{zip_name}"'},
+        headers={"Content-Disposition": 'attachment; filename="histoires-selection.zip"'},
     )
 
 
 @router.get("/export-all/zip")
-def export_all_stories(db: Session = Depends(get_db)):
-    """Export ALL stories as a single ZIP. Each story in its own sub-folder."""
+def export_all_stories(
+    fmt: str = Query("zip", pattern="^(zip|epub)$"),
+    db: Session = Depends(get_db),
+):
+    """Export ALL stories as a single ZIP. Query param fmt=zip|epub."""
     stories = db.query(Story).order_by(Story.created_at.desc()).all()
     if not stories:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Aucune histoire à exporter.")
@@ -252,14 +334,18 @@ def export_all_stories(db: Session = Depends(get_db)):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for idx, story in enumerate(stories):
-            story_data, image_files = _serialize_story(story)
             folder = f"{idx + 1:03d}_{_safe_dirname(story.title)}"
-            zf.writestr(
-                f"{folder}/story.json",
-                json.dumps(story_data, ensure_ascii=False, indent=2),
-            )
-            for filename, filepath in image_files:
-                zf.write(filepath, f"{folder}/images/{filename}")
+            if fmt == "epub":
+                epub_bytes = story_to_epub(story)
+                zf.writestr(f"{folder}.epub", epub_bytes)
+            else:
+                story_data, image_files = _serialize_story(story)
+                zf.writestr(
+                    f"{folder}/story.json",
+                    json.dumps(story_data, ensure_ascii=False, indent=2),
+                )
+                for filename, filepath in image_files:
+                    zf.write(filepath, f"{folder}/images/{filename}")
     buf.seek(0)
 
     return StreamingResponse(

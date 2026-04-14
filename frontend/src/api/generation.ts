@@ -12,6 +12,8 @@ export type SSEEvent = {
   data: string;
 };
 
+const STALL_TIMEOUT_MS = 120_000;
+
 function streamSSE(
   url: string,
   options: RequestInit,
@@ -31,30 +33,46 @@ function streamSSE(
       const decoder = new TextDecoder();
       let buffer = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
+      let stallTimer: ReturnType<typeof setTimeout> | null = null;
+      const resetStallTimer = () => {
+        if (stallTimer) clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => {
+          controller.abort();
+          onError("La connexion au serveur a expiré (aucune donnée reçue depuis 2 min).");
+        }, STALL_TIMEOUT_MS);
+      };
+      resetStallTimer();
 
-        let currentEvent = "message";
-        for (const line of lines) {
-          if (line.startsWith("event: ")) {
-            currentEvent = line.slice(7).trim();
-          } else if (line.startsWith("data: ")) {
-            try {
-              const data = JSON.parse(line.slice(6));
-              onEvent({ event: currentEvent, data });
-              if (currentEvent === "error") {
-                onError(data);
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          resetStallTimer();
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+
+          let currentEvent = "message";
+          for (const line of lines) {
+            if (line.startsWith("event: ")) {
+              currentEvent = line.slice(7).trim();
+            } else if (line.startsWith("data: ")) {
+              try {
+                const data = JSON.parse(line.slice(6));
+                onEvent({ event: currentEvent, data });
+                if (currentEvent === "error") {
+                  onError(data);
+                }
+              } catch {
+                // skip malformed data
               }
-            } catch {
-              // skip malformed data
+              currentEvent = "message";
             }
-            currentEvent = "message";
           }
         }
+      } finally {
+        if (stallTimer) clearTimeout(stallTimer);
       }
       onDone();
     })

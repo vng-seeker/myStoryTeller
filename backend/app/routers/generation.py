@@ -1,7 +1,8 @@
 import json
 import logging
+import time
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -18,16 +19,28 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/generate", tags=["generation"])
 
 
-def _sse_response(async_gen):
+def _sse_response(async_gen, label: str = "sse"):
     async def event_stream():
+        t0 = time.monotonic()
+        event_count = 0
+        logger.info("SSE stream opened: %s", label)
         try:
             async for event in async_gen:
                 evt = event.get("event", "message")
                 data = event.get("data", "")
-                yield f"event: {evt}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+                if evt == "keepalive":
+                    yield ": keepalive\n\n"
+                else:
+                    yield f"event: {evt}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+                    event_count += 1
         except Exception:
-            logger.exception("SSE stream error")
+            logger.exception("SSE stream error: %s", label)
         finally:
+            elapsed = time.monotonic() - t0
+            logger.info(
+                "SSE stream closed: %s events=%d elapsed=%.1fs",
+                label, event_count, elapsed,
+            )
             await async_gen.aclose()
 
     return StreamingResponse(
@@ -47,7 +60,7 @@ async def generate_story_endpoint(
     db: Session = Depends(get_db),
 ):
     """Generate a full story with text + illustrations (legacy, all-in-one)."""
-    return _sse_response(generate_story(db, payload))
+    return _sse_response(generate_story(db, payload), label=f"story-full:{payload.theme}")
 
 
 @router.post("/story-text")
@@ -56,7 +69,10 @@ async def generate_story_text_endpoint(
     db: Session = Depends(get_db),
 ):
     """Generate story text only. Images can be triggered separately afterwards."""
-    return _sse_response(generate_story_text_only(db, payload))
+    return _sse_response(
+        generate_story_text_only(db, payload),
+        label=f"story-text:{payload.theme}",
+    )
 
 
 @router.post("/story/{story_id}/images")
@@ -73,4 +89,7 @@ async def generate_images_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail="La génération d'images est déjà en cours.",
         )
-    return _sse_response(generate_images_for_story(db, story_id))
+    return _sse_response(
+        generate_images_for_story(db, story_id),
+        label=f"story-images:{story_id}",
+    )
